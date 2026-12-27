@@ -28,6 +28,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationDidFinishLaunching(_: Notification) {
+    #if DEBUG
+    if ProcessInfo.processInfo.arguments.contains("-showSettings") {
+      OnboardingWindowController().showWindow(nil)
+      MenuBarItemController.shared.showSettings()
+      return
+    }
+    #endif
     #if USE_SPARKLE
     _ = Self.updaterController
     #endif

@@ -48,6 +48,10 @@ final class MenuBarItemController {
 
   private init() {}
 
+  func showSettings() {
+    settingsWindowController.show()
+  }
+
   func setUp() {
     statusItem = setUpStatusItem()
 
@@ -128,7 +132,7 @@ final class MenuBarItemController {
         .title(String(localized: "Settings"))
         .shortcuts(",")
         .onSelect {
-          self.settingsWindowController.show()
+          self.showSettings()
         }
       NSMenuItem.separator()
       MenuItemBuilder()

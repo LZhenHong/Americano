@@ -1,62 +1,84 @@
 #!/usr/bin/env bash
-# Capture raw window screenshots for one locale (onboarding + settings tabs).
+# Capture one locale from a Debug build. Requires Screen Recording and Accessibility.
 # Usage: shoot.sh <locale> <durationsTabName> <batteryTabName>
-# Requires: Debug build with -showSettings hook (see AppDelegate), Screen Recording
-# and Accessibility permission for the calling terminal.
 set -euo pipefail
 
 LOCALE="$1"; DUR_TAB="$2"; BAT_TAB="$3"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-DBG="$ROOT/Build/Build/Products/Debug/Americano.app"
-RAW="$ROOT/Store/screenshots/raw/$LOCALE"
-BUNDLE_ID="io.lzhlovesjyq.Americano"
-mkdir -p "$RAW"
+DBG="$ROOT/Build/Build/Products/Debug/Americano.app/Contents/MacOS/Americano"
+OUTPUT="${CAPTURE_ROOT:-$ROOT/Store/screenshots/raw}/$LOCALE"
+mkdir -p "$ROOT/Build/store-capture"
+PENDING="$ROOT/Build/store-capture/$LOCALE.pending"
+touch "$PENDING"
+RAW=$(mktemp -d)
+cleanup() {
+  # Only the background child launched by this invocation can own this job.
+  if [[ -n "${PID:-}" ]] && jobs -pr | grep -Fxq "$PID"; then
+    kill -TERM "$PID" 2>/dev/null || true
+    wait "$PID" 2>/dev/null || true
+  fi
+  rm -rf "$RAW"
+}
+trap cleanup EXIT
 
-pkill -f "Products/Debug/Americano" 2>/dev/null || true
-sleep 1
-# -showSettings: DEBUG hook to open the Settings window at launch.
-# -io.lzhlovesjyq.appstate.hasseenonboarding 0: argument-domain override so the
-# onboarding window appears (the @storage macro key is prefixed + lowercased).
-# -NSRequiresAquaSystemAppearance YES: force light appearance (launch-arg domain
-# is the only one a sandboxed app reads reliably).
-open -n "$DBG" --args -AppleLanguages "(${LOCALE})" -showSettings -NSRequiresAquaSystemAppearance YES -io.lzhlovesjyq.appstate.hasseenonboarding 0
+"$DBG" -AppleLanguages "($LOCALE)" -showSettings -NSRequiresAquaSystemAppearance YES \
+  -io.lzhlovesjyq.appstate.hasseenonboarding 0 &
+PID=$!
 sleep 3
+kill -0 "$PID"
+echo "locale=$LOCALE pid=$PID"
 
-PID=$(pgrep -n -f "Products/Debug/Americano")
-echo "locale=${LOCALE} pid=${PID}"
-
-# Move all app windows onto the built-in Retina display for 2x captures.
-AXMV="tell application \"System Events\" to tell (first process whose bundle identifier is \"${BUNDLE_ID}\")"
-osascript -e "${AXMV} to repeat with w in windows
-    set position of w to {-1000, 800}
-  end repeat" 2>/dev/null || true
+osascript - "$PID" <<'APPLESCRIPT' 2>/dev/null || true
+on run argv
+  set targetPID to item 1 of argv as integer
+  tell application "System Events"
+    tell (first process whose unix id is targetPID)
+      repeat with w in windows
+        set position of w to {-1000, 800}
+      end repeat
+    end tell
+  end tell
+end run
+APPLESCRIPT
 sleep 1
 
 swift "$ROOT/Scripts/store/list.swift" "$PID" | tee "$RAW/windows.txt"
+ONB_ID=$(awk -F'\t' '$2 == "layer=8" && $3 ~ /440x528/ {id=$1; n++} END {if (n == 1) print id}' "$RAW/windows.txt")
+SET_ID=$(awk -F'\t' '$2 == "layer=0" {id=$1; n++} END {if (n == 1) print id}' "$RAW/windows.txt")
+[[ -n "$ONB_ID" && -n "$SET_ID" ]] || { echo "Expected exactly one onboarding and one settings window" >&2; exit 1; }
 
-# Identify windows: onboarding is 440x528; settings is the layer-0 window that isn't.
-ONB_ID=$(awk -F'\t' '$3 ~ /440x528/ {print $1}' "$RAW/windows.txt" | head -1)
-SET_ID=$(awk -F'\t' '$2 == "layer=0" && $3 !~ /440x528/ {print $1}' "$RAW/windows.txt" | head -1)
-echo "onboarding=${ONB_ID:-none} settings=${SET_ID:-none}"
+screencapture -o -l"$ONB_ID" "$RAW/onboarding.png"
+screencapture -o -l"$SET_ID" "$RAW/general.png"
 
-if [[ -n "${ONB_ID}" ]]; then
-  screencapture -o -l"${ONB_ID}" "$RAW/onboarding.png"
-else
-  echo "WARN: no onboarding window found"
-fi
-[[ -z "${SET_ID}" ]] && { echo "ERROR: no settings window"; exit 1; }
+capture_tab() {
+  local tab="$1" target="$2"
+  osascript - "$PID" "$tab" <<'APPLESCRIPT'
+on run argv
+  set targetPID to item 1 of argv as integer
+  set tabName to item 2 of argv
+  tell application "System Events"
+    tell (first process whose unix id is targetPID)
+      repeat with w in windows
+        if exists button tabName of toolbar 1 of w then
+          click button tabName of toolbar 1 of w
+          return
+        end if
+      end repeat
+      error "Settings tab not found"
+    end tell
+  end tell
+end run
+APPLESCRIPT
+  sleep 1
+  screencapture -o -l"$SET_ID" "$RAW/$target.png"
+}
+capture_tab "$DUR_TAB" durations
+capture_tab "$BAT_TAB" battery
 
-screencapture -o -l"${SET_ID}" "$RAW/general.png"
-
-AX="tell application \"System Events\" to tell (first process whose bundle identifier is \"${BUNDLE_ID}\")"
-osascript -e "${AX} to click button \"${DUR_TAB}\" of toolbar 1 of (first window whose name is not \"\")" 2>/dev/null || \
-osascript -e "${AX} to click button \"${DUR_TAB}\" of toolbar 1 of window 2"
-sleep 1
-screencapture -o -l"${SET_ID}" "$RAW/durations.png"
-
-osascript -e "${AX} to click button \"${BAT_TAB}\" of toolbar 1 of window 2" 2>/dev/null || \
-osascript -e "${AX} to click button \"${BAT_TAB}\" of toolbar 1 of (first window whose name is not \"\")"
-sleep 1
-screencapture -o -l"${SET_ID}" "$RAW/battery.png"
-
-echo "done ${LOCALE}"
+for shot in onboarding general durations battery; do
+  [[ -s "$RAW/$shot.png" ]] || { echo "Missing $LOCALE/$shot" >&2; exit 1; }
+done
+mkdir -p "$OUTPUT"
+cp "$RAW"/* "$OUTPUT/"
+rm -f "$PENDING"
+echo "done $LOCALE"
