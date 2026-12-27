@@ -7,14 +7,6 @@
 
 import SwiftUI
 
-/// Time-related constants
-enum TimeConstants {
-  static let secondsPerMinute = 60
-  static let secondsPerHour = 3600
-  static let maxHours = 999
-  static let maxMinutesOrSeconds = 59
-}
-
 /// Design system constants for consistent settings UI
 enum SettingsDesignTokens {
   // MARK: - Spacing

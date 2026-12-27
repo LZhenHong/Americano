@@ -41,6 +41,10 @@ public struct AwakeDurations: RawRepresentable {
     public static func == (lhs: Interval, rhs: Interval) -> Bool {
       lhs.time == rhs.time
     }
+
+    public func hash(into hasher: inout Hasher) {
+      hasher.combine(time)
+    }
   }
 
   @RawRepresentableArray private(set) var intervals: [Interval] = []
