@@ -7,12 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		F225ADD42BF119970024283A /* Storage in Frameworks */ = {isa = PBXBuildFile; productRef = F225ADD32BF119970024283A /* Storage */; };
-		F2811B322B678C0300C85719 /* Storage in Frameworks */ = {isa = PBXBuildFile; productRef = F2811B312B678C0300C85719 /* Storage */; };
 		F290F3652D79A86000BC2F65 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = F290F3642D79A86000BC2F65 /* Sparkle */; };
 		F2AC9A2B2EDEC45700A5EDD1 /* SettingsKit in Frameworks */ = {isa = PBXBuildFile; productRef = F2AC9A2A2EDEC45700A5EDD1 /* SettingsKit */; };
-		F2CAFE000000000000000007 /* Storage in Frameworks */ = {isa = PBXBuildFile; productRef = F225ADD32BF119970024283A /* Storage */; };
-		F2CAFE000000000000000008 /* Storage in Frameworks */ = {isa = PBXBuildFile; productRef = F2811B312B678C0300C85719 /* Storage */; };
 		F2CAFE000000000000000009 /* SettingsKit in Frameworks */ = {isa = PBXBuildFile; productRef = F2AC9A2A2EDEC45700A5EDD1 /* SettingsKit */; };
 /* End PBXBuildFile section */
 
@@ -51,8 +47,6 @@
 			files = (
 				F2AC9A2B2EDEC45700A5EDD1 /* SettingsKit in Frameworks */,
 				F290F3652D79A86000BC2F65 /* Sparkle in Frameworks */,
-				F225ADD42BF119970024283A /* Storage in Frameworks */,
-				F2811B322B678C0300C85719 /* Storage in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -61,8 +55,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				F2CAFE000000000000000009 /* SettingsKit in Frameworks */,
-				F2CAFE000000000000000007 /* Storage in Frameworks */,
-				F2CAFE000000000000000008 /* Storage in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -106,8 +98,6 @@
 			);
 			name = Americano;
 			packageProductDependencies = (
-				F2811B312B678C0300C85719 /* Storage */,
-				F225ADD32BF119970024283A /* Storage */,
 				F290F3642D79A86000BC2F65 /* Sparkle */,
 				F2AC9A2A2EDEC45700A5EDD1 /* SettingsKit */,
 			);
@@ -132,8 +122,6 @@
 			);
 			name = AmericanoMAS;
 			packageProductDependencies = (
-				F2811B312B678C0300C85719 /* Storage */,
-				F225ADD32BF119970024283A /* Storage */,
 				F2AC9A2A2EDEC45700A5EDD1 /* SettingsKit */,
 			);
 			productName = Americano;
@@ -170,7 +158,6 @@
 			);
 			mainGroup = F2CACC3F2ABACDA600CB2BE4;
 			packageReferences = (
-				F225ADD22BF119970024283A /* XCRemoteSwiftPackageReference "StorageMacro" */,
 				F290F3632D79A86000BC2F65 /* XCRemoteSwiftPackageReference "Sparkle" */,
 				F2AC9A292EDEC45700A5EDD1 /* XCRemoteSwiftPackageReference "SettingsKit" */,
 			);
@@ -524,14 +511,6 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
-		F225ADD22BF119970024283A /* XCRemoteSwiftPackageReference "StorageMacro" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/LZhenHong/StorageMacro";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 0.0.3;
-			};
-		};
 		F290F3632D79A86000BC2F65 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/sparkle-project/Sparkle";
@@ -551,15 +530,6 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		F225ADD32BF119970024283A /* Storage */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = F225ADD22BF119970024283A /* XCRemoteSwiftPackageReference "StorageMacro" */;
-			productName = Storage;
-		};
-		F2811B312B678C0300C85719 /* Storage */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = Storage;
-		};
 		F290F3642D79A86000BC2F65 /* Sparkle */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = F290F3632D79A86000BC2F65 /* XCRemoteSwiftPackageReference "Sparkle" */;

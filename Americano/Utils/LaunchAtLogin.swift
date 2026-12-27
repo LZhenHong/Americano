@@ -5,7 +5,6 @@
 //  Created by Eden on 2023/9/26.
 //
 
-import Combine
 import Foundation
 import os.log
 import ServiceManagement
@@ -20,16 +19,20 @@ enum LaunchAtLogin {
     SMAppService.mainApp.status == .enabled
   }
 
-  static func toggle() {
+  static func setEnabled(_ enabled: Bool) {
+    guard enabled != isEnabled else { return }
+    let service = SMAppService.mainApp
     do {
-      if isEnabled {
-        try SMAppService.mainApp.unregister()
-      } else {
-        try SMAppService.mainApp.register()
+      if !enabled {
+        try service.unregister()
+      } else if service.status != .requiresApproval {
+        try service.register()
       }
-      AppState.shared.launchAtLogin = isEnabled
     } catch {
-      logger.error("Failed to \(isEnabled ? "unregister" : "register") launch at login: \(error)")
+      logger.error("Failed to change launch at login: \(error)")
+    }
+    if enabled, service.status == .requiresApproval {
+      SMAppService.openSystemSettingsLoginItems()
     }
   }
 }
