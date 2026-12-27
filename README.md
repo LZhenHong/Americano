@@ -9,6 +9,8 @@ Americano is a macOS menu bar app that prevents your Mac from sleeping — handy
 - **Menu Bar Integration** — Lives in your menu bar with a single cup icon. Left-click opens the menu, right-click quickly toggles sleep prevention.
 - **Flexible Durations** — Choose from preset durations or create your own custom intervals. Set a default duration for one-click activation.
 - **Battery Awareness** — Automatically stop sleep prevention when battery drops below a threshold, when Low Power Mode activates, or based on charger connection status.
+  - The threshold applies to automatic and URL sessions at or below the selected percentage. Menu-started sessions ignore it.
+  - Connecting power and enabling auto-start while connected each trigger one start. Charging progress and pauses do not restart a stopped session.
 - **Notifications** — Optional macOS notifications when sleep prevention activates or deactivates.
 - **Launch at Login** — Start automatically when you log in, with optional immediate activation.
 - **Auto-Update** — Built-in Sparkle framework checks for updates automatically (GitHub/Homebrew builds; the App Store version updates through the App Store).
@@ -23,6 +25,7 @@ Americano is a macOS menu bar app that prevents your Mac from sleeping — handy
 * **Activate** (with optional duration): `americano:///activate?hours={hours}&minutes={minutes}&seconds={seconds}`
   * Example: `americano:///activate?hours=1&minutes=30` — Activates for 1 hour 30 minutes
   * Example: `americano:///activate` — Activates with the default duration
+  * Empty fields are optional. Negative, invalid, zero-total and out-of-range durations are ignored.
 * **Deactivate**: `americano:///deactivate`
 * **Toggle**: `americano:///toggle`
 
@@ -72,11 +75,14 @@ The GitHub/Homebrew builds are signed with an Apple Developer ID certificate and
 
 <img src="Images/build.png" />
 
+## Tests
+
+Run `swift test` for the power, duration and preference migration tests. Run `python3 -B Tests/test_scripts.py` for offline checks of the release and screenshot scripts. Neither command launches Americano or publishes a release.
+
 ## Dependencies
 
 Americano uses the following Swift Package Manager dependencies:
 
-- [StorageMacro](https://github.com/LZhenHong/StorageMacro) — Automatic `UserDefaults` persistence via `@storage` macro
 - [SettingsKit](https://github.com/LZhenHong/SettingsKit) — Settings window framework
 - [Sparkle](https://github.com/sparkle-project/Sparkle) — Auto-update framework
 

@@ -9,7 +9,7 @@ import Foundation
 import os.log
 
 private let logger = Logger(
-  subsystem: AppDelegate.bundleIdentifier,
+  subsystem: Bundle.main.bundleIdentifier ?? "io.lzhlovesjyq.Americano",
   category: "RawRepresentableArray"
 )
 

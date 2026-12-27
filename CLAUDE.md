@@ -17,6 +17,8 @@ To build from command line:
 xcodebuild -project Americano.xcodeproj -scheme Americano build
 ```
 
+Run `swift test` for the core tests and `python3 -B Tests/test_scripts.py` for the offline script tests.
+
 ## App Icon
 
 macOS 26 Icon Composer format: `Americano/Resources/Americano.icon/` (`icon.json` + layered SVGs in `Assets/`: `bg.svg` / `mid.svg` / `fg.svg`). Picked up automatically via the synchronized `Americano` folder; `ASSETCATALOG_COMPILER_APPICON_NAME = Americano` in `project.pbxproj` points at it. Edit visually in Icon Composer.app, or edit the SVGs directly. The legacy `AppIcon.appiconset` was removed.
@@ -30,10 +32,14 @@ macOS 26 Icon Composer format: `Americano/Resources/Americano.icon/` (`icon.json
 
 ### Key Singletons
 
-- **`AppState`** (`Data/AppState.swift`): Observable state container using the `@storage` macro from `StorageMacro` SPM package for automatic persistence. All app preferences flow through here. Settings persist to the standard defaults domain (the macro's `suiteName` is set to the app's bundle id, which makes `UserDefaults(suiteName:)` fall back to `.standard` — a custom suite is unreadable inside the App Sandbox); `Utils/SettingsMigration.swift` one-time-migrates the pre-MAS shared suite (`io.lzhlovesjyq.userdefaults`).
+- **`AppState`** (`Data/AppState.swift`): Observable state container using `@AppStorage` in the current bundle's standard defaults domain. `PreferenceKey` preserves the original key names. `Utils/SettingsMigration.swift` migrates the pre-MAS shared suite before the first read.
 - **`CaffeinateController`** (`Main/CaffeinateController.swift`): Business logic for caffeinate activation/deactivation, battery monitoring integration, and URL scheme handling.
 - **`MenuBarItemController`** (`Main/MenuBarItemController.swift`): Manages the `NSStatusItem` (menu bar icon). Left-click shows menu, right-click toggles caffeinate.
 - **`BatteryMonitor`** (`Utils/BatteryMonitor.swift`): IOKit-based power source monitoring for battery-aware caffeinate control.
+
+### Power Policy
+
+`Data/PowerPolicy.swift` resolves transitions for manual and automatic sessions. The controller owns the subscriptions.
 
 ### Onboarding
 
@@ -82,10 +88,8 @@ Design system: `SettingsDesignTokens` (`Utils/SettingsDesignTokens.swift`) provi
 
 | Package | Purpose | Version |
 |---------|---------|---------|
-| [StorageMacro](https://github.com/LZhenHong/StorageMacro) | `@storage` macro for automatic `ObservableObject` + `UserDefaults` persistence | 0.0.3 |
 | [SettingsKit](https://github.com/LZhenHong/SettingsKit.git) | Settings window framework with `SettingsPane` protocol | 0.0.3 |
 | [Sparkle](https://github.com/sparkle-project/Sparkle) | Auto-update framework (linked into the `Americano` target only) | 2.7.0 |
-| [swift-syntax](https://github.com/apple/swift-syntax.git) | StorageMacro dependency | 509.1.1 |
 
 ## Compilation Flags
 
@@ -114,7 +118,7 @@ Two targets share the synchronized `Americano` folder, split by distribution cha
 Release tooling in `Scripts/`:
 - `release-local.sh`: Direct channel release — Developer ID archive, Apple notarization, Sparkle appcast, GitHub Release via `gh`, Homebrew tap update. All credentials stay in the local Keychain; see `RELEASE.md` for the one-time setup.
 - `release-mas.sh`: Mac App Store channel — archives the `AmericanoMAS` scheme and uploads to App Store Connect (`ASC_KEY_ID` / `ASC_ISSUER_ID` / `ASC_KEY_PATH` env vars). Exports with manual signing (pinned Apple Distribution + 3rd Party Mac Developer Installer certs, `Americano MAS Store` profile) because the team lacks cloud-managed certificate access; automatic signing fails with "Cloud signing permission error".
-- `bump-version.sh`: Build number auto-increment (runs via Xcode scheme pre-action)
+- `bump-version.sh`: Build number auto-increment via scheme pre-action, or reserve a local MAS number with `--reserve-mas`
 - `changelog.sh`: Generate AI changelog from git log (DeepSeek API; used by `release-local.sh` when `DEEPSEEK_API_KEY` is set, otherwise a plain commit list is used). Writes `Releases/Americano.app.html` so Sparkle's `generate_appcast` auto-embeds it as the new entry's `<description>`.
 - `gen-appcast.sh`: Generate Sparkle appcast (used by `release-local.sh`)
 - `homebrew.sh`: Update Homebrew tap cask (used by `release-local.sh`)
@@ -122,7 +126,7 @@ Release tooling in `Scripts/`:
 Store asset tooling in `Scripts/store/` (App Store metadata + screenshot pipeline, driven by the `asc` CLI):
 - `metadata/` (repo root): canonical App Store metadata pulled via `asc metadata pull`. Edit local files, then `asc metadata validate` + `asc metadata push`; released versions are locked, so changes target the next editable version.
 - `captions.txt`: Screenshot headline/subtitle table (locale|shot|headline|subtitle). Captions are OCR-indexed by App Store search — keep real query words in them.
-- `shoot.sh` / `shoot_all.sh`: Capture raw window screenshots per locale. Requires a Debug build with a temporary `-showSettings` hook (add → build → capture → revert) and forces light appearance + onboarding via launch-arg defaults overrides.
+- `shoot.sh` / `shoot_all.sh`: Capture raw window screenshots per locale. Uses a Debug-only `-showSettings` launch argument and forces light appearance + onboarding via launch-arg defaults overrides.
 - `compose.swift` / `compose_all.sh`: Render 2560×1600 marketing screenshots into `Store/screenshots/<locale>/` from raw captures.
 - Upload with `asc screenshots upload --version-localization <id> --path Store/screenshots/<locale> --device-type APP_DESKTOP --replace --confirm`.
 
