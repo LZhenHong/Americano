@@ -18,7 +18,7 @@ set -euo pipefail
 #      if `generate_keys` ran on this machine); otherwise export
 #      SPARKLE_PRIVATE_KEY_FILE=/path/to/key before running.
 #
-# Usage: bash Scripts/release-local.sh
+# Usage: bash Scripts/release-local.sh [--resume]
 
 PROJECT_NAME="Americano"
 APP_NAME="${PROJECT_NAME}.app"
@@ -42,14 +42,89 @@ echo "[*] preflight checks."
 BRANCH="$(git branch --show-current)"
 [[ "${BRANCH}" == "main" ]] || fail "releases must run on main (current: ${BRANCH})."
 
+check_tree() {
+    local changes
+    changes="$(git status --porcelain -- "$@")" || fail "cannot inspect working tree."
+    [[ -z "$changes" ]] || fail "working tree is dirty; inspect the changes before publishing."
+}
+
+check_remote_main() {
+    local ref
+    ref=$(git ls-remote --exit-code --heads origin refs/heads/main) || fail "cannot read origin/main."
+    git merge-base --is-ancestor "${ref%%[[:space:]]*}" HEAD \
+        || fail "local main does not contain origin/main; synchronize before publishing."
+}
+
+check_tree
+[[ $# == 0 || ( $# == 1 && "$1" == --resume ) ]] || fail "usage: release-local.sh [--resume]"
+
+VERSION="$(awk -F'=' '/^VERSION/ {gsub(/ /,"",$2); print $2}' Americano/Resources/Config.xcconfig)"
+[[ -n "${VERSION}" ]] || fail "VERSION not found in Americano/Resources/Config.xcconfig"
+TAG="v${VERSION}"
+
+CHECKSUMS="${RELEASE_FOLDER}/${TAG}.sha256"
+
+publish_release() {
+    [[ "$(git rev-parse "refs/tags/${TAG}^{commit}")" == "$(git rev-parse HEAD)" ]] \
+        || fail "resume requires the original release tag at HEAD."
+    shasum -a 256 -c "$CHECKSUMS" || fail "local release files do not match the prepared release."
+    local url
+    url=$(xmllint --nonet --xpath 'string(/rss/channel/item[1]/enclosure/@url)' appcast.xml)
+    [[ "$url" == "https://github.com/LZhenHong/${PROJECT_NAME}/releases/download/${TAG}/${APP_NAME}.zip" ]] \
+        || fail "the newest appcast entry does not point to this release."
+    check_tree
+    check_remote_main
+
+    # A tag alone does not update the feed on main. A retry may already have pushed it.
+    git push origin "refs/tags/${TAG}"
+    local draft
+    if ! draft=$(gh release view "$TAG" --json isDraft --jq '.isDraft'); then
+        gh release create "$TAG" --verify-tag --draft \
+            --title "${PROJECT_NAME} ${TAG}" --notes-file "${RELEASE_FOLDER}/CHANGELOG.md"
+        draft=true
+    fi
+    if [[ "$draft" == true ]]; then
+        gh release upload "$TAG" "${RELEASE_FOLDER}/${APP_NAME}.zip" \
+            "${RELEASE_FOLDER}/${APP_NAME}.html" appcast.xml --clobber
+        gh release edit "$TAG" --draft=false
+    elif [[ "$draft" != false ]]; then
+        fail "could not determine GitHub release status."
+    fi
+
+    # Verify the actual public URL used by Sparkle before moving main.
+    curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
+        --output "${TMP_DIR}/download.zip" "$url"
+    cmp -s "${TMP_DIR}/download.zip" "${RELEASE_FOLDER}/${APP_NAME}.zip" \
+        || fail "public ZIP differs from the prepared release; withholding appcast."
+    git push origin HEAD:refs/heads/main
+
+    echo "[*] updating homebrew tap."
+    TAP_DIR="${TMP_DIR}/homebrew-tap"
+    gh repo clone "${TAP_REPO_SLUG}" "${TAP_DIR}" -- --quiet
+    bash Scripts/homebrew.sh "${TAP_DIR}"
+    git -C "${TAP_DIR}" push
+    echo "[*] done. ${TAG} released."
+}
+
+command -v gh >/dev/null 2>&1 || fail "gh CLI not found (brew install gh)."
+gh auth status >/dev/null 2>&1 || fail "gh not authenticated. Run: gh auth login"
+
+if [[ "${1:-}" == --resume ]]; then
+    publish_release
+    exit 0
+fi
+
+git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null 2>&1 \
+    && fail "tag ${TAG} already exists locally. Use --resume for an interrupted upload."
+check_remote_main
+REMOTE_TAG=$(git ls-remote --tags --refs origin "refs/tags/${TAG}")
+[[ -z "$REMOTE_TAG" ]] || fail "tag ${TAG} already exists on origin."
+
 IDENTITY_LINE="$(security find-identity -v -p codesigning | grep "Developer ID Application" | head -1 || true)"
 [[ -n "${IDENTITY_LINE}" ]] || fail "no Developer ID Application certificate in Keychain.
     Create one: Xcode → Settings → Accounts → Manage Certificates → '+' → Developer ID Application."
 TEAM_ID="$(echo "${IDENTITY_LINE}" | grep -oE '\([A-Z0-9]{10}\)' | tail -1 | tr -d '()')"
 echo "    identity: $(echo "${IDENTITY_LINE}" | sed -E 's/^[[:space:]]*[0-9]+\) [A-F0-9]+ //; s/"//g')"
-
-command -v gh >/dev/null 2>&1 || fail "gh CLI not found (brew install gh)."
-gh auth status >/dev/null 2>&1 || fail "gh not authenticated. Run: gh auth login"
 
 xcrun notarytool history --keychain-profile "${NOTARY_PROFILE}" >/dev/null 2>&1 \
     || fail "notarytool keychain profile '${NOTARY_PROFILE}' not found.
@@ -59,15 +134,6 @@ xcrun notarytool history --keychain-profile "${NOTARY_PROFILE}" >/dev/null 2>&1 
 if [[ -n "${DEEPSEEK_API_KEY:-}" ]]; then
     command -v jq >/dev/null 2>&1 || fail "jq is required for the AI changelog (brew install jq)."
 fi
-
-VERSION="$(awk -F'=' '/^VERSION/ {gsub(/ /,"",$2); print $2}' Americano/Resources/Config.xcconfig)"
-[[ -n "${VERSION}" ]] || fail "VERSION not found in Americano/Resources/Config.xcconfig"
-TAG="v${VERSION}"
-
-git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null 2>&1 \
-    && fail "tag ${TAG} already exists locally. Bump VERSION in Config.xcconfig before re-running."
-git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null 2>&1 \
-    && fail "tag ${TAG} already exists on origin. Bump VERSION in Config.xcconfig before re-running."
 
 echo "    version: ${VERSION}"
 
@@ -107,12 +173,12 @@ echo "[*] archiving (this bumps the build number via the scheme pre-action)."
 rm -rf "${ARCHIVE_NAME}"
 
 xcodebuild archive \
+    -project "${PROJECT_NAME}.xcodeproj" \
     -scheme "${PROJECT_NAME}" \
     -derivedDataPath Build \
     -configuration Release \
     -destination 'platform=macOS' \
     -archivePath "${ARCHIVE_NAME}" \
-    -skipMacroValidation \
     ENABLE_HARDENED_RUNTIME=YES
 
 # --- Export with Developer ID ------------------------------------------------
@@ -177,34 +243,16 @@ ditto -c -k --keepParent "${APP_PATH}" "${RELEASE_FOLDER}/${APP_NAME}.zip"
 echo "[*] generating appcast."
 bash Scripts/gen-appcast.sh
 
-# --- Commit, tag, push --------------------------------------------------------
-
-echo "[*] committing appcast & version."
-git add appcast.xml Americano/Resources/Config.xcconfig
-if git diff --cached --quiet; then
-    echo "    no changes to commit."
-else
-    git commit -m "[RELEASE] ${TAG}"
-fi
+# Only the generated appcast and build number may be part of the release.
+CONFIG="Americano/Resources/Config.xcconfig"
+check_tree . ':(exclude)appcast.xml' ":(exclude)$CONFIG"
+git show "HEAD:$CONFIG" | sed '/^BUILD_NUMBER =/d' > "${TMP_DIR}/base-config"
+sed '/^BUILD_NUMBER =/d' "$CONFIG" | cmp -s - "${TMP_DIR}/base-config" \
+    || fail "release configuration changed during archive."
+git diff --quiet HEAD -- appcast.xml && fail "appcast was not updated."
+git commit --only -m "[RELEASE] ${TAG}" -- appcast.xml "$CONFIG"
+shasum -a 256 "${RELEASE_FOLDER}/${APP_NAME}.zip" "${RELEASE_FOLDER}/${APP_NAME}.html" \
+    "${RELEASE_FOLDER}/CHANGELOG.md" appcast.xml > "$CHECKSUMS"
 git tag -a "${TAG}" -m "Release ${TAG}"
-git push --atomic origin HEAD "refs/tags/${TAG}"
 
-# --- GitHub Release ----------------------------------------------------------
-
-echo "[*] creating GitHub release."
-gh release create "${TAG}" \
-    --title "${PROJECT_NAME} ${TAG}" \
-    --notes-file "${RELEASE_FOLDER}/CHANGELOG.md" \
-    "${RELEASE_FOLDER}/${APP_NAME}.zip" \
-    "${RELEASE_FOLDER}/${APP_NAME}.html" \
-    appcast.xml
-
-# --- Homebrew Tap ------------------------------------------------------------
-
-echo "[*] updating homebrew tap."
-TAP_DIR="${TMP_DIR}/homebrew-tap"
-gh repo clone "${TAP_REPO_SLUG}" "${TAP_DIR}" -- --quiet
-bash Scripts/homebrew.sh "${TAP_DIR}"
-git -C "${TAP_DIR}" push
-
-echo "[*] done. ${TAG} released."
+publish_release

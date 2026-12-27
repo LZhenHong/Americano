@@ -20,9 +20,9 @@ if [[ ! -d "$TAP_REPO" ]]; then
     exit 1
 fi
 
-VERSION=$(xcodebuild -project "${PROJECT_NAME}.xcodeproj" -showBuildSettings -scheme "${PROJECT_NAME}" 2>/dev/null | grep "MARKETING_VERSION" | head -1 | awk '{print $3}')
+VERSION=$(awk -F'=' '/^VERSION / {gsub(/ /,"",$2); print $2}' Americano/Resources/Config.xcconfig)
 if [[ -z "$VERSION" ]]; then
-    echo "Error: failed to read MARKETING_VERSION from xcodebuild"
+    echo "Error: failed to read VERSION from Config.xcconfig"
     exit 1
 fi
 
@@ -53,7 +53,7 @@ cask "americano" do
   homepage "https://github.com/${USER_NAME}/${PROJECT_NAME}"
 
   auto_updates true
-  depends_on macos: :sonoma
+  depends_on macos: :tahoe
 
   app "${PROJECT_NAME}.app"
 

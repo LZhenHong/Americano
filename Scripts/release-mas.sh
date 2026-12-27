@@ -57,7 +57,8 @@ echo "[*] preflight checks."
 BRANCH="$(git branch --show-current)"
 [[ "${BRANCH}" == "main" ]] || fail "releases must run on main (current: ${BRANCH})."
 
-[[ -z "$(git status --porcelain)" ]] || fail "working tree is dirty; commit or stash first."
+CHANGES=$(git status --porcelain)
+[[ -z "$CHANGES" ]] || fail "working tree is dirty; commit or stash first."
 
 security find-identity -v -p codesigning | grep -q "Apple Distribution" \
     || fail "no Apple Distribution certificate in Keychain (see header for the asc-based setup)."
@@ -95,7 +96,8 @@ store_profile_valid \
 
 VERSION="$(awk -F'=' '/^VERSION/ {gsub(/ /,"",$2); print $2}' "${PROJECT_NAME}/Resources/Config.xcconfig")"
 [[ -n "${VERSION}" ]] || fail "VERSION not found in ${PROJECT_NAME}/Resources/Config.xcconfig"
-echo "    version: ${VERSION} (build number auto-bumps via the scheme pre-action)"
+BUILD_NUMBER="$(bash Scripts/bump-version.sh --reserve-mas)"
+echo "    version: ${VERSION} (build ${BUILD_NUMBER})"
 
 BUNDLE_ID="$(awk -F'=' '/^BUNDLE_IDENTIFIER/ {gsub(/ /,"",$2); print $2}' "${PROJECT_NAME}/Resources/Config.xcconfig")"
 [[ -n "${BUNDLE_ID}" ]] || fail "BUNDLE_IDENTIFIER not found in ${PROJECT_NAME}/Resources/Config.xcconfig"
@@ -106,16 +108,20 @@ echo "[*] archiving ${SCHEME_NAME} (Release)."
 rm -rf "${ARCHIVE_NAME}"
 
 xcodebuild archive \
+    -project "${PROJECT_NAME}.xcodeproj" \
     -scheme "${SCHEME_NAME}" \
     -derivedDataPath Build \
     -configuration Release \
     -destination 'platform=macOS' \
     -archivePath "${ARCHIVE_NAME}" \
-    -skipMacroValidation \
+    AMERICANO_MANAGED_BUILD=YES BUILD_NUMBER="${BUILD_NUMBER}" \
     -allowProvisioningUpdates \
     -authenticationKeyPath "${ASC_KEY_PATH}" \
     -authenticationKeyID "${ASC_KEY_ID}" \
     -authenticationKeyIssuerID "${ASC_ISSUER_ID}"
+
+ARCHIVED_BUILD="$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "${ARCHIVE_NAME}/Products/Applications/${PROJECT_NAME}.app/Contents/Info.plist")"
+[[ "$ARCHIVED_BUILD" == "$BUILD_NUMBER" ]] || fail "archived build number differs from reserved build."
 
 # --- Export & upload ----------------------------------------------------------
 

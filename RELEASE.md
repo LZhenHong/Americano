@@ -13,7 +13,7 @@ All releases run **locally** on your Mac — no signing credentials ever leave t
 ## Conventions
 
 - **Single version source** — `Americano/Resources/Config.xcconfig` (`VERSION`, `BUILD_NUMBER`, `BUNDLE_IDENTIFIER`) is the base configuration of both targets. A release ships the same `VERSION` on every channel.
-- **Build number** — auto-incremented by the Xcode scheme pre-action on every build. Direct and MAS builds may carry different build numbers; MAS only requires the number to increase per upload within a version, which the date-based format satisfies.
+- **Build number** — normal Xcode builds and direct archives increment the tracked value via the scheme pre-action. MAS uploads reserve a number in `~/Library/Developer/Americano/mas-build-number` and pass it to Xcode without editing the checkout.
 - **Same bundle id** — both variants use `io.lzhlovesjyq.Americano`, so settings (standard UserDefaults domain) and the `americano://` URL scheme are shared, and users can switch channels without losing state. Only one copy can be installed at a time.
 - **Target deltas** — `AmericanoMAS` differs from `Americano` in exactly four ways:
   1. Entitlements: `Americano/Resources/AmericanoMAS.entitlements` (App Sandbox) instead of the empty `Americano.entitlements`.
@@ -106,15 +106,17 @@ bash Scripts/release-local.sh
 
 The script performs the following automatically:
 
-1. **Preflight** — must run on `main`; checks the Developer ID certificate, `gh` auth, the notarytool keychain profile, and that the tag `vVERSION` doesn't exist locally or on `origin`.
+1. **Preflight** — must run on `main` with a clean index and worktree containing the current remote main. Checks the Developer ID certificate, `gh` auth, the notarytool keychain profile, and that the tag `vVERSION` doesn't exist locally or on `origin`.
 2. **Changelog** — AI-generated via DeepSeek if `DEEPSEEK_API_KEY` is set in the environment; otherwise falls back to a plain `git log` list. Set `SKIP_CHANGELOG=1` to keep hand-written notes already present in `Releases/`. Writes `Releases/Americano.app.html` (auto-embedded by Sparkle as `<description>`) + `Releases/CHANGELOG.md` (used as the GitHub Release body).
-3. **Build** — `xcodebuild archive` in Release configuration with `-skipMacroValidation` and `ENABLE_HARDENED_RUNTIME=YES`, then `xcodebuild -exportArchive` with the `developer-id` method (re-signs with the Developer ID certificate). The build number is bumped by the Xcode scheme pre-action during archive.
+3. **Build** — `xcodebuild archive` in Release configuration with `ENABLE_HARDENED_RUNTIME=YES`, then `xcodebuild -exportArchive` with the `developer-id` method (re-signs with the Developer ID certificate). The build number is bumped by the Xcode scheme pre-action during archive.
 4. **Verify Signature** — `codesign --verify --deep --strict`, plus checks for the hardened-runtime flag and the Developer ID authority.
 5. **Notarize** — `notarytool submit --wait` using the local keychain profile, then `stapler staple` and an `spctl -a -vv` Gatekeeper assessment.
 6. **Generate Appcast** — runs Sparkle `generate_appcast`; the changelog HTML is embedded via the basename convention (`Americano.app.zip` ↔ `Americano.app.html`). The EdDSA key comes from the login keychain or `SPARKLE_PRIVATE_KEY_FILE`.
-7. **Commit & Tag** — commits `appcast.xml` and `Config.xcconfig` as `[RELEASE] vX.Y.Z`, then atomically pushes `HEAD` + annotated tag `vX.Y.Z`.
-8. **Create GitHub Release** — uploads `Americano.app.zip`, `Americano.app.html`, and `appcast.xml` via `gh release create`.
+7. **Commit & Tag** — checks the changes, commits only `appcast.xml` and `Config.xcconfig`, records SHA-256 checksums under `Releases/` and pushes only the annotated tag.
+8. **Publish GitHub Release** — uploads the ZIP, HTML and appcast to a draft. Publishes it, downloads the public ZIP, compares it with the local file, then pushes the feed to `main`.
 9. **Update Homebrew Tap** — clones `homebrew-tap` with `gh`, updates the Cask with the new version + SHA256, commits (under your own git identity) and pushes. The cask declares `auto_updates true` because updates are delivered by Sparkle.
+
+If the upload, public download, main push or tap update fails after tagging, keep the original checkout and `Releases/` files. Run `bash Scripts/release-local.sh --resume` at the tagged commit with a clean tree. This checks the tag and file checksums, retries a draft upload if needed, and verifies the public ZIP before pushing the feed. It skips signing and rebuilding. A mismatched published asset requires investigation.
 
 ### 4. Mac App Store channel
 
@@ -125,7 +127,7 @@ bash Scripts/release-mas.sh
 The script performs the following automatically:
 
 1. **Preflight** — must run on `main` with a clean working tree; checks the Apple Distribution certificate, the 3rd Party Mac Developer Installer certificate, a valid locally-installed `Americano MAS Store` profile, and the `ASC_KEY_ID` / `ASC_ISSUER_ID` / `ASC_KEY_PATH` environment variables.
-2. **Archive** — `xcodebuild archive` of the `AmericanoMAS` scheme in Release configuration (App Sandbox entitlements, no Sparkle). The build number is bumped by the scheme pre-action.
+2. **Archive** — `xcodebuild archive` of the `AmericanoMAS` scheme in Release configuration (App Sandbox entitlements, no Sparkle). The script reserves a fresh build number with `bump-version.sh --reserve-mas` and verifies the archive’s bundle version before upload.
 3. **Upload** — `xcodebuild -exportArchive` with `method = app-store-connect`, `destination = upload`, and **manual signing** (pins the Apple Distribution + installer certificates and the `Americano MAS Store` profile). No notarization — App Review covers it.
 
 Then finish manually in App Store Connect: select the uploaded build, fill metadata/screenshots, submit for review.
@@ -153,7 +155,7 @@ Then finish manually in App Store Connect: select the uploaded build, fill metad
 |--------|---------|-------------|
 | `Scripts/release-local.sh` | Direct channel release: build, notarize, appcast, tag, GitHub Release, Homebrew tap | Manually, on your Mac |
 | `Scripts/release-mas.sh` | Mac App Store channel: archive `AmericanoMAS` and upload to App Store Connect | Manually, on your Mac |
-| `Scripts/bump-version.sh` | Auto-increment build number | Automatically on every Xcode build (pre-action), including release archives |
+| `Scripts/bump-version.sh` | Auto-increment build number | Scheme pre-action for normal builds and direct archives, explicit reservation for MAS uploads |
 | `Scripts/changelog.sh` | Generate AI changelog from git log; writes `Releases/Americano.app.html` so Sparkle auto-embeds it as `<description>` | By `release-local.sh` when `DEEPSEEK_API_KEY` is set |
 | `Scripts/gen-appcast.sh` | Generate appcast (Sparkle auto-embeds the HTML next to the ZIP) | By `release-local.sh` |
 | `Scripts/homebrew.sh` | Update Homebrew tap cask | By `release-local.sh` |
@@ -163,5 +165,5 @@ Then finish manually in App Store Connect: select the uploaded build, fill metad
 - Do **not** set `BUMP_VERSION` in the scheme environment — semantic version bumping was removed to avoid accidental version increments during release builds.
 - `appcast.xml` is tracked in Git on `main`. The release script commits and pushes it automatically.
 - The Homebrew tap repository (`LZhenHong/homebrew-tap`) must exist before running a release.
-- The direct release script refuses to run if the tag `vVERSION` already exists locally or on `origin`. Bump `VERSION` in `Config.xcconfig` before re-triggering after a successful release.
-- MAS uploads require a new `BUILD_NUMBER` per upload within the same `VERSION`; the pre-action bump handles this, so a rejected duplicate-build upload just needs a re-run.
+- A new direct release is blocked if the tag `vVERSION` already exists locally or on `origin`. Bump `VERSION` in `Config.xcconfig` before re-triggering after a successful release.
+- MAS uploads require a new `BUILD_NUMBER` per upload within the same `VERSION`; rerun the MAS script on the same Mac to reserve the next number. The local counter is shared across checkouts for the current account.

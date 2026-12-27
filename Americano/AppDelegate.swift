@@ -28,6 +28,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationDidFinishLaunching(_: Notification) {
+    #if USE_SPARKLE
+    _ = Self.updaterController
+    #endif
     URLSchemeUtils.register()
 
     CaffeinateController.shared.setUp()
