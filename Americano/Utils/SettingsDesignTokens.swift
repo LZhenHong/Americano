@@ -99,26 +99,16 @@ struct SettingToggleRow: View {
   let title: LocalizedStringKey
   let description: LocalizedStringKey
   @Binding var isOn: Bool
-  var onChange: ((Bool) -> Void)?
 
-  init(
-    _ title: LocalizedStringKey,
-    description: LocalizedStringKey,
-    isOn: Binding<Bool>,
-    onChange: ((Bool) -> Void)? = nil
-  ) {
+  init(_ title: LocalizedStringKey, description: LocalizedStringKey, isOn: Binding<Bool>) {
     self.title = title
     self.description = description
     _isOn = isOn
-    self.onChange = onChange
   }
 
   var body: some View {
     VStack(alignment: .leading, spacing: SettingsDesignTokens.toggleDescriptionSpacing) {
       Toggle(title, isOn: $isOn)
-        .onChange(of: isOn) { _, newValue in
-          onChange?(newValue)
-        }
       Text(description)
         .settingDescription()
     }

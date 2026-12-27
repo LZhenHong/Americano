@@ -30,13 +30,15 @@ struct BatterySetting: SettingsPane {
 struct BatterySettingView: View {
   @ObservedObject var state: AppState
 
+  @ObservedObject private var monitor = BatteryMonitor.shared
+
   private var batteryColor: Color {
-    BatteryMonitor.shared.currentCapacity >= AppState.shared.batteryLowThreshold ? .blue : .red
+    (monitor.state.capacity ?? 0) > state.batteryLowThreshold ? .blue : .red
   }
 
   private var batteryText: LocalizedStringKey {
     state.batteryMonitorEnable
-      ? "Deactivate prevention when battery level below:"
+      ? "Stop at or below this battery level"
       : "Deactivate prevention when battery level is low"
   }
 
@@ -47,14 +49,6 @@ struct BatterySettingView: View {
 
         SettingsCard("Battery Level", icon: "battery.50percent") {
           Toggle(batteryText, isOn: $state.batteryMonitorEnable)
-            .onChange(of: state.batteryMonitorEnable) { _, enable in
-              guard enable,
-                    BatteryMonitor.shared.currentCapacity < AppState.shared.batteryLowThreshold
-              else {
-                return
-              }
-              stopCaffeinate()
-            }
 
           if state.batteryMonitorEnable {
             VStack(alignment: .leading, spacing: 8) {
@@ -66,9 +60,9 @@ struct BatterySettingView: View {
               )
 
               HStack(spacing: 4) {
-                Text("Current battery capacity: \(BatteryMonitor.shared.currentCapacity)%")
+                Text("Current battery capacity: \(monitor.state.capacity ?? 0)%")
                   .font(.caption)
-                Image(systemName: BatteryMonitor.shared.capacitySymbol)
+                Image(systemName: monitor.capacitySymbol)
                   .foregroundStyle(batteryColor)
               }
 
@@ -87,45 +81,29 @@ struct BatterySettingView: View {
             "Deactivate prevention when Low Power Mode",
             description: "Automatically deactivate prevention when Mac's Low Power Mode is activated.",
             isOn: $state.lowPowerMonitorEnable
-          ) { enable in
-            CaffeinateController.shared.updateLowPowerModeObserver()
-            guard enable, BatteryMonitor.shared.isLowPowerModeEnabled else { return }
-            stopCaffeinate()
-          }
+          )
         }
 
-        // MARK: - Charging Behavior Section
+        // MARK: - Power Adapter Section
 
-        SettingsCard("Charging", icon: "bolt.fill") {
+        SettingsCard("Power Adapter", icon: "bolt.fill") {
           SettingToggleRow(
-            "Activate prevention when charging",
+            "Activate prevention when plugged in",
             description: "Automatically activate prevention when Mac is connected to the charger.",
             isOn: $state.activatePlug
-          ) { activate in
-            CaffeinateController.shared.updateBatteryPowerInfoObserver()
-            guard activate, BatteryMonitor.shared.isCharging else { return }
-            CaffeinateController.shared.startIfAllowed()
-          }
+          )
 
           SettingToggleRow(
-            "Deactivate prevention when not charging",
+            "Deactivate prevention when unplugged",
             description: "Automatically deactivate prevention when Mac isn't connected to the charger.",
             isOn: $state.deactivateUnplug
-          ) { deactivate in
-            CaffeinateController.shared.updateBatteryPowerInfoObserver()
-            guard deactivate, !BatteryMonitor.shared.isCharging else { return }
-            stopCaffeinate()
-          }
+          )
         }
       }
       .padding(SettingsDesignTokens.formPadding)
     }
+    .onAppear { monitor.refresh() }
     .scrollBounceBehavior(.basedOnSize)
-  }
-
-  private func stopCaffeinate() {
-    CaffeinateController.shared.stop()
-    CaffeinateController.shared.stopObserveBatteryPowerInfoIfShould()
   }
 }
 
