@@ -11,8 +11,8 @@ let package = Package(
       path: "Americano",
       exclude: [
         "AppDelegate.swift", "main.swift", "Main", "Onboarding", "PrivacyInfo.xcprivacy",
-        "Resources", "Settings", "Wrapper", "Data/AppState.swift",
-        "Utils/Ext/Bundle+.swift", "Utils/LaunchAtLogin.swift", "Utils/MenuBuilder.swift",
+        "Resources", "Settings", "Wrapper",
+        "Utils/Ext/Bundle+.swift", "Utils/MenuBuilder.swift",
         "Utils/MenuItemBuilder.swift", "Utils/SettingsDesignTokens.swift",
         "Utils/URLSchemeUtils.swift", "Utils/UserNotifications.swift", "Utils/ViewUtils.swift",
       ]

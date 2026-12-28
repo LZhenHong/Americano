@@ -11,7 +11,7 @@ import ServiceManagement
 
 enum LaunchAtLogin {
   private static let logger = Logger(
-    subsystem: AppDelegate.bundleIdentifier,
+    subsystem: Bundle.main.bundleIdentifier ?? "io.lzhlovesjyq.Americano",
     category: String(describing: LaunchAtLogin.self)
   )
 

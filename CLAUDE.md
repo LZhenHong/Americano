@@ -32,7 +32,7 @@ macOS 26 Icon Composer format: `Americano/Resources/Americano.icon/` (`icon.json
 
 ### Key Singletons
 
-- **`AppState`** (`Data/AppState.swift`): Observable state container using `@AppStorage` in the current bundle's standard defaults domain. `PreferenceKey` preserves the original key names. `Utils/SettingsMigration.swift` migrates the pre-MAS shared suite before the first read.
+- **`AppState`** (`Data/AppState.swift`): `@Published` properties notify observers once per edit. Property observers persist changes to the current bundle's standard defaults domain before applying power settings. `PreferenceKey` preserves the original key names. `Utils/SettingsMigration.swift` migrates the pre-MAS shared suite before the first read.
 - **`CaffeinateController`** (`Main/CaffeinateController.swift`): Business logic for caffeinate activation/deactivation, battery monitoring integration, and URL scheme handling.
 - **`MenuBarItemController`** (`Main/MenuBarItemController.swift`): Manages the `NSStatusItem` (menu bar icon). Left-click shows menu, right-click toggles caffeinate.
 - **`BatteryMonitor`** (`Utils/BatteryMonitor.swift`): IOKit-based power source monitoring for battery-aware caffeinate control.
