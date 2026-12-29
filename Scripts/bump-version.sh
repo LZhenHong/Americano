@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Bump build number (and optionally version) in Config.xcconfig.
-# Intended to run as an Xcode pre-action or standalone.
+# MAS archives pass a reserved BUILD_NUMBER instead of modifying the checkout.
+if [[ "${AMERICANO_MANAGED_BUILD:-}" == YES ]]; then
+    if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then exit 0; fi
+    return 0
+fi
 
 if [[ -n "${SRCROOT:-}" && -n "${PRODUCT_NAME:-}" ]]; then
     cd "${SRCROOT}/${PRODUCT_NAME}/Resources" || exit 1
@@ -17,24 +20,33 @@ increase_build_number() {
     local previous_build
     previous_build="$(awk -F "=" '/BUILD_NUMBER/ {print $2}' "${FILE_NAME}" | tr -d ' ')"
 
-    local current_date
-    current_date="$(date "+%Y%m%d")"
-
-    local previous_date="${previous_build:0:8}"
-    local counter="${previous_build:8}"
-
-    local new_counter
-    if [[ "${current_date}" == "${previous_date}" ]]; then
-        # Force base-10: a zero-padded counter like "008" is invalid octal to $((..)).
-        new_counter=$((10#${counter} + 1))
-    else
-        new_counter=1
+    local state="$HOME/Library/Developer/Americano/mas-build-number"
+    local reserve=false last today new_build
+    if [[ "${BASH_SOURCE[0]}" == "$0" && "${1:-}" == --reserve-mas ]]; then
+        reserve=true
+        if [[ -f "$state" ]]; then
+            last=$(cat "$state")
+            [[ "$last" =~ ^[0-9]{11}$ ]] || { echo "Invalid MAS build counter" >&2; return 1; }
+            if (( last > previous_build )); then previous_build=$last; fi
+        fi
     fi
 
-    local counter_suffix
-    counter_suffix="$(printf "%03d" "${new_counter}")"
+    today=$(date +%Y%m%d)
+    if [[ "${previous_build:0:8}" == "$today" ]]; then
+        new_build=$((previous_build + 1))
+    elif [[ "${previous_build:0:8}" < "$today" ]]; then
+        new_build="${today}001"
+    else
+        echo "Build counter is ahead of the local date" >&2
+        return 1
+    fi
 
-    local new_build="${current_date}${counter_suffix}"
+    if $reserve; then
+        mkdir -p "$(dirname "$state")"
+        echo "$new_build" > "$state"
+        echo "$new_build"
+        return
+    fi
 
     sed -i -e "/BUILD_NUMBER =/ s/= .*/= ${new_build}/" "${FILE_NAME}"
     rm -f "${FILE_NAME}-e"
@@ -42,4 +54,4 @@ increase_build_number() {
     echo "Bumped Build Number: ${new_build}"
 }
 
-increase_build_number
+increase_build_number "$@"

@@ -26,17 +26,11 @@ struct CustomIntervalView: View {
     case seconds
   }
 
-  private var hours: Int { Int(hoursText) ?? 0 }
-  private var minutes: Int { Int(minutesText) ?? 0 }
-  private var seconds: Int { Int(secondsText) ?? 0 }
-
-  private var isIntervalInvalid: Bool {
-    hours == 0 && minutes == 0 && seconds == 0
-  }
-
   private var currentInterval: TimeInterval {
-    TimeInterval(hours * TimeConstants.secondsPerHour + minutes * TimeConstants.secondsPerMinute + seconds)
+    DurationInput.seconds(from: ["hours": hoursText, "minutes": minutesText, "seconds": secondsText]) ?? 0
   }
+
+  private var isIntervalInvalid: Bool { currentInterval == 0 }
 
   private var previewText: String {
     if isIntervalInvalid {
@@ -57,7 +51,7 @@ struct CustomIntervalView: View {
           label: String(localized: "Hours"),
           text: $hoursText,
           placeholder: "0",
-          maxValue: TimeConstants.maxHours
+          maxValue: DurationInput.maxHours
         )
         .focused($focusedField, equals: .hours)
 
@@ -69,7 +63,7 @@ struct CustomIntervalView: View {
           label: String(localized: "Min", comment: "Minutes abbreviation"),
           text: $minutesText,
           placeholder: "00",
-          maxValue: TimeConstants.maxMinutesOrSeconds
+          maxValue: DurationInput.maxMinutesOrSeconds
         )
         .focused($focusedField, equals: .minutes)
 
@@ -81,7 +75,7 @@ struct CustomIntervalView: View {
           label: String(localized: "Sec", comment: "Seconds abbreviation"),
           text: $secondsText,
           placeholder: "00",
-          maxValue: TimeConstants.maxMinutesOrSeconds
+          maxValue: DurationInput.maxMinutesOrSeconds
         )
         .focused($focusedField, equals: .seconds)
       }
@@ -160,7 +154,14 @@ private struct TimeInputField: View {
         .font(.caption)
         .foregroundStyle(.secondary)
 
-      TextField(placeholder, text: $text)
+      TextField(placeholder, text: Binding(
+        get: { text },
+        set: { input in
+          if let normalized = DurationInput.field(input, maximum: maxValue) {
+            text = normalized
+          }
+        }
+      ))
         .textFieldStyle(.plain)
         .font(.system(size: 24, weight: .medium, design: .rounded))
         .multilineTextAlignment(.center)
@@ -168,16 +169,6 @@ private struct TimeInputField: View {
         .padding(.vertical, 8)
         .background(Color(NSColor.textBackgroundColor))
         .cornerRadius(6)
-        .onChange(of: text) { _, newValue in
-          // Only allow digits
-          let filtered = newValue.filter(\.isNumber)
-          // Limit to maxValue
-          if let value = Int(filtered), value > maxValue {
-            text = String(maxValue)
-          } else {
-            text = filtered
-          }
-        }
     }
   }
 }

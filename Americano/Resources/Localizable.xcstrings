@@ -133,24 +133,24 @@
         }
       }
     },
-    "Activate prevention when charging" : {
+    "Activate prevention when plugged in" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Activate prevention when charging"
+            "value" : "Activate prevention when plugged in"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "充电时防休眠"
+            "value" : "接通电源时开启防休眠"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "充電時防休眠"
+            "value" : "接上電源時開啟防休眠"
           }
         }
       }
@@ -467,25 +467,25 @@
         }
       }
     },
-    "Charging" : {
+    "Power Adapter" : {
       "comment" : "Section label in Battery settings",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Charging"
+            "value" : "Power Adapter"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "充电"
+            "value" : "外接电源"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "充電"
+            "value" : "外接電源"
           }
         }
       }
@@ -602,24 +602,24 @@
         }
       }
     },
-    "Deactivate prevention when battery level below:" : {
+    "Stop at or below this battery level" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Deactivate prevention when battery level below:"
+            "value" : "Stop at or below this battery level"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "当电池低于此电量时结束防休眠："
+            "value" : "电量降至此值或更低时结束防休眠"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "當電池低於此電量時結束防休眠："
+            "value" : "電量降至此值或更低時結束防休眠"
           }
         }
       }
@@ -668,24 +668,24 @@
         }
       }
     },
-    "Deactivate prevention when not charging" : {
+    "Deactivate prevention when unplugged" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Deactivate prevention when not charging"
+            "value" : "Deactivate prevention when unplugged"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "未充电时结束防休眠"
+            "value" : "拔掉电源时结束防休眠"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "未充電時結束防休眠"
+            "value" : "拔掉電源時結束防休眠"
           }
         }
       }

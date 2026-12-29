@@ -5,6 +5,7 @@
 //  Created by Eden on 2024/2/25.
 //
 
+import OSLog
 import SettingsKit
 import SwiftUI
 
@@ -26,8 +27,11 @@ struct NotificationSetting: SettingsPane {
 struct NotificationSettingView: View {
   @ObservedObject var state: AppState
 
+  private static let logger = Logger(subsystem: AppDelegate.bundleIdentifier, category: "NotificationSetting")
+
   @State private var loading = true
   @State private var status: UserNotifications.Status = .undetermined
+  @State private var refreshID = UUID()
 
   private var statusDisplay: (color: Color, text: String) {
     switch status {
@@ -65,15 +69,23 @@ struct NotificationSettingView: View {
           case .undetermined:
             Button("Request permission") {
               Task {
-                try await UserNotifications.requestNotificationAuthorization()
-                status = await UserNotifications.requestAuthorizationStatus()
+                do {
+                  try await UserNotifications.requestNotificationAuthorization()
+                } catch {
+                  Self.logger.error("Notification request failed: \(error)")
+                }
+                refreshID = UUID()
               }
             }
 
           case .denied:
             Button("Open notification settings") {
               Task {
-                try await UserNotifications.openSystemNotificationSetting()
+                do {
+                  try await UserNotifications.openSystemNotificationSetting()
+                } catch {
+                  Self.logger.error("Opening notification settings failed: \(error)")
+                }
               }
             }
 
@@ -91,9 +103,13 @@ struct NotificationSettingView: View {
       }
     }
     .padding(SettingsDesignTokens.formPadding)
-    .task {
-      loading = true
-      status = await UserNotifications.requestAuthorizationStatus()
+    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+      refreshID = UUID()
+    }
+    .task(id: refreshID) {
+      let current = await UserNotifications.requestAuthorizationStatus()
+      guard !Task.isCancelled else { return }
+      status = current
       loading = false
     }
   }

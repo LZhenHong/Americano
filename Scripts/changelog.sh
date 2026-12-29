@@ -12,17 +12,15 @@ RELEASE_FOLDER="Releases"
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 NC='\033[0m'
 
-info() { echo -e "${BLUE}[INFO]${NC} $1"; }
-ok() { echo -e "${GREEN}[OK]${NC} $1"; }
-err() { echo -e "${RED}[ERROR]${NC} $1"; }
+info() { echo -e "${BLUE}[INFO]${NC} $1" >&2; }
+ok() { echo -e "${GREEN}[OK]${NC} $1" >&2; }
+err() { echo -e "${RED}[ERROR]${NC} $1" >&2; }
 
 get_version() {
-    xcodebuild -project "${PROJECT_NAME}.xcodeproj" -showBuildSettings -scheme "${PROJECT_NAME}" 2>/dev/null \
-        | grep "MARKETING_VERSION" | head -1 | awk '{print $3}'
+    awk -F'=' '/^VERSION / {gsub(/ /,"",$2); print $2}' Americano/Resources/Config.xcconfig
 }
 
 get_previous_ref() {
@@ -73,7 +71,7 @@ call_api() {
 generate_html() {
     local content=$1 version=$2
 
-    call_api "Write release notes for Americano (macOS menu bar app that prevents Mac from sleeping by wrapping the system caffeinate command).
+    call_api "Write release notes for Americano (macOS menu bar app that prevents Mac from sleeping using power assertions).
 
 Target: Non-technical end users who only care about what the app DOES, not HOW it works.
 

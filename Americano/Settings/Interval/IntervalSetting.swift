@@ -25,10 +25,13 @@ struct IntervalSetting: SettingsPane {
 private struct IntervalSettingView: View {
   @ObservedObject var state: AppState
 
-  @State private var selectedInterval: AwakeDurations.Interval?
+  @State private var selectedTime: TimeInterval?
+
+  private var selectedInterval: AwakeDurations.Interval? {
+    state.awakeDurations.intervals.first { $0.time == selectedTime }
+  }
 
   @State private var showPickerSheet = false
-  @State private var selectedDate = Date()
   @State private var interval = AwakeDurations.Interval(time: 0)
 
   @State private var showResetAlert = false
@@ -83,10 +86,10 @@ private struct IntervalSettingView: View {
       Divider()
 
       // Duration List
-      List(selection: $selectedInterval) {
+      List(selection: $selectedTime) {
         ForEach(state.awakeDurations.intervals) { interval in
           IntervalSettingCell(interval: interval)
-            .tag(interval)
+            .tag(interval.time)
             .contextMenu {
               contextMenu(for: interval)
             }
@@ -109,7 +112,7 @@ private struct IntervalSettingView: View {
     }
     .alert("Reset to default", isPresented: $showResetAlert) {
       Button("Reset", role: .destructive) {
-        selectedInterval = nil
+        selectedTime = nil
         state.awakeDurations.restoreDefaultIntervals()
       }
       Button("Cancel", role: .cancel) {}
@@ -147,13 +150,9 @@ private struct IntervalSettingView: View {
   private func markIntervalAsDefault(_ interval: AwakeDurations.Interval?) {
     guard let interval else { return }
 
-    state.awakeDurations.markAsDefault(interval: interval)
-
-    /// workaround: Magic to trigger UI refresh.
-    selectedInterval = nil
-    var temp = interval
-    temp.markAsDefault()
-    selectedInterval = temp
+    if state.awakeDurations.markAsDefault(interval: interval) {
+      selectedTime = interval.time
+    }
   }
 
   private func didDismiss() {
@@ -166,8 +165,8 @@ private struct IntervalSettingView: View {
     guard let index = indexSet.first else { return }
 
     let deleted = state.awakeDurations.removeInterval(at: index)
-    if selectedInterval == deleted {
-      selectedInterval = nil
+    if selectedTime == deleted?.time {
+      selectedTime = nil
     }
   }
 
@@ -175,8 +174,8 @@ private struct IntervalSettingView: View {
     guard let interval else { return }
 
     state.awakeDurations.remove(interval: interval)
-    if selectedInterval == interval {
-      selectedInterval = nil
+    if selectedTime == interval.time {
+      selectedTime = nil
     }
   }
 }

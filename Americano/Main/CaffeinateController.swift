@@ -22,204 +22,102 @@ final class CaffeinateController {
   )
   private let caffWrapper: CaffeinateWrapper
 
-  private var lowPowerToken = SubscriptionToken()
-  private var batteryInfoSubscriptions = Set<AnyCancellable>()
-
-  private var allowDisplaySleep: Bool {
-    AppState.shared.allowDisplaySleep
-  }
-
-  private var canActivate: Bool {
-    if AppState.shared.batteryMonitorEnable,
-       BatteryMonitor.shared.currentCapacity <= AppState.shared.batteryLowThreshold {
-      return false
-    }
-
-    if AppState.shared.lowPowerMonitorEnable,
-       BatteryMonitor.shared.isLowPowerModeEnabled {
-      return false
-    }
-
-    if AppState.shared.deactivateUnplug,
-       !BatteryMonitor.shared.isCharging {
-      return false
-    }
-
-    return true
-  }
-
-  private var shouldObservePowerInfo: Bool {
-    if AppState.shared.batteryMonitorEnable,
-       BatteryMonitor.shared.currentCapacity > AppState.shared.batteryLowThreshold {
-      return true
-    }
-
-    if AppState.shared.activatePlug || AppState.shared.deactivateUnplug {
-      return true
-    }
-
-    return false
-  }
+  private let monitor = BatteryMonitor.shared
+  private let powerToken = SubscriptionToken()
+  private var previousPolicy: PowerPolicy?
+  private var session: PowerPolicy.Session?
 
   private init() {
     caffWrapper = CaffeinateWrapper()
     caffWrapper.delegate = self
   }
 
-  /// Initializes the controller and sets up URL schemes, battery monitoring, and auto-activation.
   func setUp() {
     registerURLSchemes()
-    activateIfNeed()
-    observeBatteryLowPowerModeIfNeed()
-    observeBatteryPowerInfoIfNeed()
+    AppState.shared.powerSettingsDidChange = { [weak self] in
+      self?.updatePowerObservation()
+    }
+    updatePowerObservation()
+    monitor.$state
+      .dropFirst()
+      .sink { [weak self] state in self?.applyPowerPolicy(state) }
+      .seal(in: powerToken)
+
+    if AppState.shared.activateOnLaunch { startIfAllowed() }
   }
 
-  private func activateIfNeed() {
-    guard AppState.shared.activateOnLaunch, canActivate else { return }
-
-    startIfAllowed()
-    logger.info("Activate on Launch.")
+  private func policy(for power: PowerState) -> PowerPolicy {
+    let settings = AppState.shared
+    return PowerPolicy(
+      power: power,
+      threshold: settings.batteryMonitorEnable ? settings.batteryLowThreshold : nil,
+      startOnPlug: settings.activatePlug,
+      stopOnUnplug: settings.deactivateUnplug,
+      stopOnLowPower: settings.lowPowerMonitorEnable
+    )
   }
 
-  private func observeBatteryLowPowerModeIfNeed() {
-    guard AppState.shared.lowPowerMonitorEnable else { return }
-
-    BatteryMonitor.shared.observeOnLowPowerMode()
-    BatteryMonitor.shared.state.$isLowPowerModeEnabled
-      .filter(\.self)
-      .sink { [weak self] _ in
-        self?.stop()
-      }
-      .seal(in: lowPowerToken)
+  private func updatePowerObservation() {
+    let settings = policy(for: monitor.state)
+    monitor.observe(powerSource: settings.needsPowerSource, lowPower: settings.stopOnLowPower)
+    monitor.refresh()
+    applyPowerPolicy(monitor.state)
   }
 
-  private func stopObserveBatteryLowPowerMode() {
-    BatteryMonitor.shared.observeOffLowPowerMode()
-    lowPowerToken.unseal()
-  }
-
-  private func observeBatteryPowerInfoIfNeed() {
-    guard shouldObservePowerInfo else { return }
-
-    BatteryMonitor.shared.observeOnBatteryState()
-
-    observeBatteryToStartCaffeinate()
-    observeBatteryToStopCaffeinate()
-  }
-
-  private func observeBatteryToStartCaffeinate() {
-    BatteryMonitor.shared.state.$isCharging
-      .filter { [weak self] in $0 && AppState.shared.activatePlug && self?.caffWrapper.running == false }
-      .sink { [weak self] _ in
-        self?.startIfAllowed()
-      }
-      .store(in: &batteryInfoSubscriptions)
-  }
-
-  private func observeBatteryToStopCaffeinate() {
-    let chargeStopPublisher = BatteryMonitor.shared.state.$isCharging
-      .filter { !$0 && AppState.shared.deactivateUnplug }
-    let batteryCapacityPublisher = BatteryMonitor.shared.state.$currentCapacity
-      .map { capacity in
-        AppState.shared.batteryMonitorEnable && capacity <= AppState.shared.batteryLowThreshold
-      }
-      .filter { $0 }
-    chargeStopPublisher.merge(with: batteryCapacityPublisher)
-      .filter { [weak self] _ in self?.caffWrapper.running == true }
-      .receive(on: DispatchQueue.main)
-      .sink { [weak self] _ in
-        self?.stop()
-      }
-      .store(in: &batteryInfoSubscriptions)
+  private func applyPowerPolicy(_ power: PowerState) {
+    let current = policy(for: power)
+    guard previousPolicy != current else { return }
+    let action = current.decision(after: previousPolicy, running: session)
+    previousPolicy = current
+    switch action {
+    case .start: start(session: .automatic)
+    case .stop: stop()
+    case .unchanged: break
+    }
   }
 
   private func registerURLSchemes() {
     URLSchemeInvoker.shared.register("/activate") { [weak self] params in
-      guard let self, canActivate else { return }
-      _ = params.isEmpty ? start() : start(params)
+      guard let duration = DurationInput.seconds(
+        from: params, defaultInterval: AppState.shared.awakeDurations.default.time
+      ) else { return }
+      self?.startIfAllowed(interval: duration)
     }
-
     URLSchemeInvoker.shared.register("/deactivate") { [weak self] _ in self?.stop() }
-
     URLSchemeInvoker.shared.register("/toggle") { [weak self] _ in
       guard let self else { return }
       caffWrapper.running ? stop() : startIfAllowed()
     }
   }
 
-  @discardableResult
-  private func start(_ params: [String: String]) -> Bool {
-    let hours = params.intValue(for: "hours")
-    let minutes = params.intValue(for: "minutes")
-    let seconds = params.intValue(for: "seconds")
-    let interval = hours * 3600 + minutes * 60 + seconds
-    return start(interval: TimeInterval(interval))
-  }
-
-  /// Stops observing battery power info if no longer needed based on current settings.
-  func stopObserveBatteryPowerInfoIfShould() {
-    guard !shouldObservePowerInfo else { return }
-    stopObserveBatteryPowerInfo()
-  }
-
-  /// Starts or stops the Low Power Mode observer based on the current setting.
-  func updateLowPowerModeObserver() {
-    if AppState.shared.lowPowerMonitorEnable {
-      observeBatteryLowPowerModeIfNeed()
-    } else {
-      stopObserveBatteryLowPowerMode()
-    }
-  }
-
-  /// Starts or stops battery power info observers based on current settings.
-  func updateBatteryPowerInfoObserver() {
-    if shouldObservePowerInfo {
-      observeBatteryPowerInfoIfNeed()
-    } else {
-      stopObserveBatteryPowerInfo()
-    }
-  }
-
-  private func stopObserveBatteryPowerInfo() {
-    BatteryMonitor.shared.observeOffBatteryState()
-    batteryInfoSubscriptions.removeAll()
-  }
-
-  /// Toggles sleep prevention on or off.
   func toggle() {
     if caffWrapper.running {
       stop()
     } else {
-      start()
+      start(session: .manual)
     }
   }
 
-  /// Starts sleep prevention if battery and power conditions allow.
-  func startIfAllowed() {
-    guard canActivate else { return }
-
-    start()
+  private func startIfAllowed(interval: TimeInterval? = nil) {
+    monitor.refresh()
+    guard policy(for: monitor.state).allowsActivation else { return }
+    start(interval: interval, session: .automatic)
   }
 
-  /// Starts sleep prevention with the default duration from settings.
-  /// - Returns: `true` if sleep prevention started successfully.
-  @discardableResult
-  func start() -> Bool {
-    let interval = AppState.shared.awakeDurations.default.time
-    return start(interval: interval)
+  func start(interval: TimeInterval) {
+    start(interval: interval, session: .manual)
   }
 
-  /// Starts sleep prevention for a specific duration.
-  /// - Parameters:
-  ///   - interval: Duration in seconds. Use `.infinity` for indefinite prevention.
-  ///   - force: If `true`, restarts even if already running.
-  /// - Returns: `true` if sleep prevention started successfully.
-  @discardableResult
-  func start(interval: TimeInterval, force: Bool = false) -> Bool {
-    caffWrapper.start(interval: interval, allowDisplaySleep: allowDisplaySleep, force: force)
+  private func start(interval: TimeInterval? = nil, session: PowerPolicy.Session) {
+    let settings = AppState.shared
+    if caffWrapper.start(
+      interval: interval ?? settings.awakeDurations.default.time,
+      allowDisplaySleep: settings.allowDisplaySleep
+    ) {
+      self.session = session
+    }
   }
 
-  /// Stops sleep prevention and releases the power assertions.
   func stop() {
     caffWrapper.stop()
   }
@@ -241,6 +139,7 @@ extension CaffeinateController: CaffeinateDelegate {
   }
 
   func caffeinateDidTerminate(_: CaffeinateWrapper) {
+    session = nil
     guard AppState.shared.notifyWhenDeactivate else { return }
     Task {
       do {

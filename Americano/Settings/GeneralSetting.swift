@@ -34,10 +34,14 @@ struct GeneralSettingView: View {
         SettingToggleRow(
           "Launch at Login",
           description: "Automatically launch the app when Mac starts.",
-          isOn: $state.launchAtLogin
-        ) { _ in
-          LaunchAtLogin.toggle()
-        }
+          isOn: Binding(
+            get: { state.launchAtLogin },
+            set: { enabled in
+              LaunchAtLogin.setEnabled(enabled)
+              state.launchAtLogin = LaunchAtLogin.isEnabled
+            }
+          )
+        )
 
         SettingToggleRow(
           "Activate prevention on Launch",
@@ -63,6 +67,10 @@ struct GeneralSettingView: View {
       }
     }
     .padding(SettingsDesignTokens.formPadding)
+    .onAppear { state.launchAtLogin = LaunchAtLogin.isEnabled }
+    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+      state.launchAtLogin = LaunchAtLogin.isEnabled
+    }
   }
 }
 

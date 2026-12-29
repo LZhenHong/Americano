@@ -5,69 +5,94 @@
 //  Created by Eden on 2023/9/20.
 //
 
-import Storage
-import SwiftUI
+import Combine
+import Foundation
 
-/// Central state container for all app preferences and runtime state.
-///
-/// Uses the `@storage` macro for automatic persistence of user preferences.
-/// Properties marked with `@nonstorage` are transient runtime state only.
-///
-/// `suiteName` intentionally equals the app's bundle identifier:
-/// `UserDefaults(suiteName:)` returns nil for the app's own bundle id
-/// (documented behavior), so the macro falls back to `.standard`. A custom
-/// suite is unreadable inside the App Sandbox (Mac App Store requirement).
-@storage(suiteName: "io.lzhlovesjyq.Americano")
+/// Publish each edit once. Persist only after the new value is visible to the power controller.
 final class AppState: ObservableObject {
-  /// Whether sleep prevention is currently active. (Runtime state, not persisted)
-  @nonstorage
+  static let shared: AppState = {
+    SettingsMigration.migrateIfNeeded()
+    return AppState(defaults: .standard, launchAtLogin: LaunchAtLogin.isEnabled)
+  }()
+
+  private let defaults: UserDefaults
+
+  // MARK: - Runtime state
+
   @Published var preventSleep = false
-  /// Whether the app is configured to launch at login. (Runtime state, not persisted)
-  @nonstorage
-  @Published var launchAtLogin = LaunchAtLogin.isEnabled
+  @Published var launchAtLogin: Bool
 
   // MARK: - General
 
-  /// Automatically activate sleep prevention when the app launches.
-  var activateOnLaunch = false
-  /// Start screen saver when caffeinate timer expires.
-  var activateScreenSaver = false
-  /// Allow the display to sleep while preventing system sleep.
-  var allowDisplaySleep = false
+  @Published var activateOnLaunch: Bool {
+    didSet { defaults.set(activateOnLaunch, forKey: PreferenceKey.activateOnLaunch.key) }
+  }
+  @Published var activateScreenSaver: Bool {
+    didSet { defaults.set(activateScreenSaver, forKey: PreferenceKey.activateScreenSaver.key) }
+  }
+  @Published var allowDisplaySleep: Bool {
+    didSet { defaults.set(allowDisplaySleep, forKey: PreferenceKey.allowDisplaySleep.key) }
+  }
 
   // MARK: - Durations
 
-  /// Configurable duration presets for sleep prevention.
-  var awakeDurations = AwakeDurations()
+  @Published var awakeDurations: AwakeDurations {
+    didSet { defaults.set(awakeDurations.rawValue, forKey: PreferenceKey.awakeDurations.key) }
+  }
 
   // MARK: - Battery
 
-  /// Enable automatic deactivation based on battery level.
-  var batteryMonitorEnable = false
-  /// Battery percentage threshold below which caffeinate should deactivate.
-  var batteryLowThreshold = 50
-  /// Deactivate caffeinate when Low Power Mode is enabled.
-  var lowPowerMonitorEnable = false
-  /// Automatically activate caffeinate when power is connected.
-  var activatePlug = false
-  /// Automatically deactivate caffeinate when power is disconnected.
-  var deactivateUnplug = false
+  @Published var batteryMonitorEnable: Bool {
+    didSet { savePowerSetting(batteryMonitorEnable, for: .batteryMonitorEnable) }
+  }
+  @Published var batteryLowThreshold: Int {
+    didSet { savePowerSetting(batteryLowThreshold, for: .batteryLowThreshold) }
+  }
+  @Published var lowPowerMonitorEnable: Bool {
+    didSet { savePowerSetting(lowPowerMonitorEnable, for: .lowPowerMonitorEnable) }
+  }
+  @Published var activatePlug: Bool {
+    didSet { savePowerSetting(activatePlug, for: .activatePlug) }
+  }
+  @Published var deactivateUnplug: Bool {
+    didSet { savePowerSetting(deactivateUnplug, for: .deactivateUnplug) }
+  }
 
-  // MARK: - Nofitication
+  var powerSettingsDidChange: (() -> Void)?
 
-  /// Show notification when sleep prevention is activated.
-  var notifyWhenActivate = false
-  /// Show notification when sleep prevention is deactivated.
-  var notifyWhenDeactivate = false
+  private func savePowerSetting(_ value: Any, for preference: PreferenceKey) {
+    defaults.set(value, forKey: preference.key)
+    powerSettingsDidChange?()
+  }
 
-  /// Whether the user has seen the onboarding welcome window.
-  var hasSeenOnboarding = false
+  // MARK: - Notifications and onboarding
 
-  /// Shared singleton instance.
-  static let shared = AppState()
+  @Published var notifyWhenActivate: Bool {
+    didSet { defaults.set(notifyWhenActivate, forKey: PreferenceKey.notifyWhenActivate.key) }
+  }
+  @Published var notifyWhenDeactivate: Bool {
+    didSet { defaults.set(notifyWhenDeactivate, forKey: PreferenceKey.notifyWhenDeactivate.key) }
+  }
+  @Published var hasSeenOnboarding: Bool {
+    didSet { defaults.set(hasSeenOnboarding, forKey: PreferenceKey.hasSeenOnboarding.key) }
+  }
 
-  fileprivate init() {
-    SettingsMigration.migrateIfNeeded()
+  init(defaults: UserDefaults, launchAtLogin: Bool = false) {
+    self.defaults = defaults
+    self.launchAtLogin = launchAtLogin
+    activateOnLaunch = defaults.bool(forKey: PreferenceKey.activateOnLaunch.key)
+    activateScreenSaver = defaults.bool(forKey: PreferenceKey.activateScreenSaver.key)
+    allowDisplaySleep = defaults.bool(forKey: PreferenceKey.allowDisplaySleep.key)
+    awakeDurations = defaults.string(forKey: PreferenceKey.awakeDurations.key)
+      .flatMap(AwakeDurations.init(rawValue:)) ?? AwakeDurations()
+    batteryMonitorEnable = defaults.bool(forKey: PreferenceKey.batteryMonitorEnable.key)
+    batteryLowThreshold = defaults.object(forKey: PreferenceKey.batteryLowThreshold.key) as? Int ?? 50
+    lowPowerMonitorEnable = defaults.bool(forKey: PreferenceKey.lowPowerMonitorEnable.key)
+    activatePlug = defaults.bool(forKey: PreferenceKey.activatePlug.key)
+    deactivateUnplug = defaults.bool(forKey: PreferenceKey.deactivateUnplug.key)
+    notifyWhenActivate = defaults.bool(forKey: PreferenceKey.notifyWhenActivate.key)
+    notifyWhenDeactivate = defaults.bool(forKey: PreferenceKey.notifyWhenDeactivate.key)
+    hasSeenOnboarding = defaults.bool(forKey: PreferenceKey.hasSeenOnboarding.key)
   }
 }
 
